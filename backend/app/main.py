@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -207,6 +208,16 @@ PUBLIC_PATH_PREFIXES = (
 )
 
 
+# Leituras liberadas para a permissão "gestao" (portal Gestão).
+GESTAO_READ_PATHS = re.compile(
+    r"^/api/(patients|patients/insurances|patients/\d+/weekly-plan|specialties|holidays)/?$"
+)
+
+
+def is_gestao_read(method: str, path: str) -> bool:
+    return method in ("GET", "HEAD") and bool(GESTAO_READ_PATHS.match(path))
+
+
 app = FastAPI(title="Controle Financeiro Clínica", version="0.1.0")
 
 app.add_middleware(
@@ -253,9 +264,13 @@ async def auth_middleware(request: Request, call_next):
                 content={"detail": "Acesso pendente ou revogado."},
             )
         # /api/users é gerenciado por require_admin no próprio endpoint.
-        # Para os demais endpoints do app financeiro, exige permissão "financial".
+        # Para os demais endpoints do app financeiro, exige permissão "financial";
+        # a permissão "gestao" libera só a leitura usada pelo portal Gestão.
         if not path.startswith("/api/users"):
-            if "financial" not in user_apps(user.role, user.permissions):
+            apps = user_apps(user.role, user.permissions)
+            if "financial" not in apps and not (
+                "gestao" in apps and is_gestao_read(request.method, path)
+            ):
                 return JSONResponse(
                     status_code=403,
                     content={

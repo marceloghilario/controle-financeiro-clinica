@@ -7,6 +7,9 @@ const PATIENT_APP_URL: string =
   (import.meta.env.VITE_PATIENT_APP_URL as string | undefined) ||
   "https://cadastro-paciente.devinapps.com";
 
+const GESTAO_APP_URL: string =
+  (import.meta.env.VITE_GESTAO_APP_URL as string | undefined) || "/gestao/";
+
 type AppCardData = {
   key: AppKey;
   title: string;
@@ -33,6 +36,14 @@ const ALL_APPS: AppCardData[] = [
     href: PATIENT_APP_URL,
     external: true,
     emoji: "🩺",
+  },
+  {
+    key: "gestao",
+    title: "Portal Gestão",
+    description: "Protocolos de avaliação e agenda de atendimentos.",
+    href: GESTAO_APP_URL,
+    external: true,
+    emoji: "🗂️",
   },
 ];
 
@@ -109,7 +120,7 @@ export default function PortalPage() {
           </div>
         )}
 
-        {user.apps.length > 0 && user.apps.length < 2 && (
+        {user.apps.length > 0 && user.apps.length < ALL_APPS.length && (
           <p className="text-center text-xs text-slate-500">
             Precisa acessar outro aplicativo? Peça ao administrador.
           </p>
