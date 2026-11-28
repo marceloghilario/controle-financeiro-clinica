@@ -30,7 +30,14 @@ def tokens() -> dict[str, str]:
         plan = models.HealthPlan(name="Plano Teste")
         db.add(plan)
         db.flush()
-        db.add(models.Patient(name="Paciente Teste", health_plan_id=plan.id))
+        db.add(
+            models.Patient(
+                name="Paciente Teste",
+                health_plan_id=plan.id,
+                cpf="12345678900",
+                beneficiary="CARD-1",
+            )
+        )
         db.commit()
     return {
         "gestao": _token("gestao@example.com", ["gestao"]),
@@ -91,3 +98,11 @@ def test_other_apps_unchanged(tokens):
 def test_me_lists_gestao_app(tokens):
     body = _get("/api/auth/me", tokens["gestao"]).json()
     assert body["apps"] == ["gestao"]
+
+
+def test_gestao_patient_list_hides_pii(tokens):
+    body = _get("/api/patients", tokens["gestao"]).json()
+    assert body[0]["name"] == "Paciente Teste"
+    assert body[0]["cpf"] is None and body[0]["beneficiary"] is None
+    full = _get("/api/patients", tokens["financial"]).json()
+    assert full[0]["cpf"] == "12345678900" and full[0]["beneficiary"] == "CARD-1"

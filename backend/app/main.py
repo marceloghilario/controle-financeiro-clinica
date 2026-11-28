@@ -277,6 +277,8 @@ async def auth_middleware(request: Request, call_next):
                         "detail": "Você não tem permissão para acessar o app financeiro."
                     },
                 )
+            # CPF e carteirinha só para quem tem o app financeiro.
+            request.state.patient_pii = "financial" in apps
     finally:
         db.close()
     return await call_next(request)
@@ -750,12 +752,12 @@ def delete_specialty_price(price_id: int, db: Session = Depends(get_db)) -> None
 # --------- Pacientes ---------
 
 
-def _patient_read(p: models.Patient) -> schemas.PatientRead:
+def _patient_read(p: models.Patient, pii: bool = True) -> schemas.PatientRead:
     return schemas.PatientRead(
         id=p.id,
         name=p.name,
-        cpf=p.cpf,
-        beneficiary=p.beneficiary,
+        cpf=p.cpf if pii else None,
+        beneficiary=p.beneficiary if pii else None,
         health_plan_id=p.health_plan_id,
         active=p.active,
         includes_saturday=getattr(p, "includes_saturday", 0) or 0,
@@ -777,6 +779,7 @@ def list_patient_insurances(db: Session = Depends(get_db)) -> list[str]:
 
 @app.get("/api/patients", response_model=list[schemas.PatientRead])
 def list_patients(
+    request: Request,
     nome: str | None = None,
     convenio: str | None = None,
     db: Session = Depends(get_db),
@@ -793,7 +796,8 @@ def list_patients(
             func.lower(models.HealthPlan.name) == convenio.strip().lower()
         )
     rows = list(db.scalars(stmt))
-    return [_patient_read(p) for p in rows]
+    pii = getattr(request.state, "patient_pii", False)
+    return [_patient_read(p, pii) for p in rows]
 
 
 @app.post("/api/patients", response_model=schemas.PatientRead, status_code=201)
