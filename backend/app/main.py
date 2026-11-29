@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -207,6 +208,16 @@ PUBLIC_PATH_PREFIXES = (
 )
 
 
+# Leituras liberadas para a permissão "gestao" (portal Gestão).
+GESTAO_READ_PATHS = re.compile(
+    r"^/api/(patients|patients/insurances|patients/\d+/weekly-plan|specialties|holidays)/?$"
+)
+
+
+def is_gestao_read(method: str, path: str) -> bool:
+    return method in ("GET", "HEAD") and bool(GESTAO_READ_PATHS.match(path))
+
+
 app = FastAPI(title="Controle Financeiro Clínica", version="0.1.0")
 
 app.add_middleware(
@@ -253,15 +264,21 @@ async def auth_middleware(request: Request, call_next):
                 content={"detail": "Acesso pendente ou revogado."},
             )
         # /api/users é gerenciado por require_admin no próprio endpoint.
-        # Para os demais endpoints do app financeiro, exige permissão "financial".
+        # Para os demais endpoints do app financeiro, exige permissão "financial";
+        # a permissão "gestao" libera só a leitura usada pelo portal Gestão.
         if not path.startswith("/api/users"):
-            if "financial" not in user_apps(user.role, user.permissions):
+            apps = user_apps(user.role, user.permissions)
+            if "financial" not in apps and not (
+                "gestao" in apps and is_gestao_read(request.method, path)
+            ):
                 return JSONResponse(
                     status_code=403,
                     content={
                         "detail": "Você não tem permissão para acessar o app financeiro."
                     },
                 )
+            # CPF e carteirinha só para quem tem o app financeiro.
+            request.state.patient_pii = "financial" in apps
     finally:
         db.close()
     return await call_next(request)
@@ -735,12 +752,12 @@ def delete_specialty_price(price_id: int, db: Session = Depends(get_db)) -> None
 # --------- Pacientes ---------
 
 
-def _patient_read(p: models.Patient) -> schemas.PatientRead:
+def _patient_read(p: models.Patient, pii: bool = True) -> schemas.PatientRead:
     return schemas.PatientRead(
         id=p.id,
         name=p.name,
-        cpf=p.cpf,
-        beneficiary=p.beneficiary,
+        cpf=p.cpf if pii else None,
+        beneficiary=p.beneficiary if pii else None,
         health_plan_id=p.health_plan_id,
         active=p.active,
         includes_saturday=getattr(p, "includes_saturday", 0) or 0,
@@ -762,6 +779,7 @@ def list_patient_insurances(db: Session = Depends(get_db)) -> list[str]:
 
 @app.get("/api/patients", response_model=list[schemas.PatientRead])
 def list_patients(
+    request: Request,
     nome: str | None = None,
     convenio: str | None = None,
     db: Session = Depends(get_db),
@@ -778,7 +796,8 @@ def list_patients(
             func.lower(models.HealthPlan.name) == convenio.strip().lower()
         )
     rows = list(db.scalars(stmt))
-    return [_patient_read(p) for p in rows]
+    pii = getattr(request.state, "patient_pii", False)
+    return [_patient_read(p, pii) for p in rows]
 
 
 @app.post("/api/patients", response_model=schemas.PatientRead, status_code=201)
